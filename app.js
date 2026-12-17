@@ -603,7 +603,7 @@
 
     const html = `
       <h3><span>Round ${idx}</span><button data-close>Cancel</button></h3>
-      <div class="entries">${g.players.map((p, i) => `
+      <div class="entries-scroll"><div class="entries">${g.players.map((p, i) => `
         <button type="button" class="entry" data-i="${i}">
           ${chip(p)}
           <span class="who"><strong>${esc(p.name)}</strong><span>${editing ? 'Total ' : 'Has '}${fmt(t[p.id])}</span></span>
@@ -611,6 +611,7 @@
         </button>`).join('')}
       </div>
       ${editing ? '<button type="button" class="del-link" data-del>Delete this round</button>' : ''}
+      </div>
       <div class="pad-dock">
         <div class="keypad" role="group" aria-label="Number pad">
           ${['1', '2', '3'].map(k => `<button type="button" data-k="${k}">${k}</button>`).join('')}
@@ -643,11 +644,11 @@
         active = i;
         rows.forEach((r, j) => r.classList.toggle('active', j === i));
         nextKey.textContent = i < entries.length - 1 ? 'Next' : 'Done';
-        const row = rows[i];
-        const dock = $('.pad-dock', sh);
-        const rb = row.getBoundingClientRect(), db = dock.getBoundingClientRect();
-        if (rb.bottom > db.top - 8) sh.scrollTop += rb.bottom - db.top + 16;
-        else if (rb.top < sh.getBoundingClientRect().top + 60) row.scrollIntoView({ block: 'center' });
+        // Keep the player being scored fully visible above the number pad.
+        const sc = $('.entries-scroll', sh);
+        const box = sc.getBoundingClientRect(), rb = rows[i].getBoundingClientRect();
+        if (rb.bottom > box.bottom) sc.scrollTop += rb.bottom - box.bottom + 8;
+        else if (rb.top < box.top) sc.scrollTop -= box.top - rb.top + 8;
       };
 
       const press = k => {
@@ -713,7 +714,7 @@
       entries.forEach((_, i) => paint(i));
       setActive(0);
       sh.focus({ preventScroll: true });
-    });
+    }, { pad: true });
   }
 
   function sheetGameMenu() {
@@ -1714,8 +1715,9 @@
 
   // ---------------------------------------------------------------- sheet, dialog, toast
   const sheet = $('#sheet'), backdrop = $('#backdrop');
-  function openSheet(html, mount) {
+  function openSheet(html, mount, opts = {}) {
     sheet.onkeydown = null;
+    sheet.classList.toggle('with-pad', !!opts.pad);
     sheet.innerHTML = '<div class="grab"></div>' + html;
     sheet.scrollTop = 0;
     backdrop.classList.add('open');
