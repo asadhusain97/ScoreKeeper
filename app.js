@@ -137,6 +137,40 @@
   }
 
   let S = load();
+  ensureGameTypes();
+
+  // Game pills: one entry per game type, with the scoring style last used for it.
+  function ensureGameTypes() {
+    if (Array.isArray(S.gameTypes)) return;
+    const types = GAME_PRESETS.map(name => ({ name }));
+    const played = S.games.slice().sort((a, b) => (a.when || a.startedAt) - (b.when || b.startedAt));
+    if (S.current) played.push(S.current);
+    played.forEach(g => {
+      let t = types.find(x => same(x.name, g.name));
+      if (!t) { t = { name: g.name }; types.push(t); }
+      t.target = g.target; t.mode = g.mode;
+    });
+    S.gameTypes = types;
+  }
+  const findType = name => (S.gameTypes || []).find(t => same(t.name, name));
+  function upsertType(name, style) {
+    name = String(name || '').trim();
+    if (!name) return;
+    let t = findType(name);
+    if (!t) { t = { name }; S.gameTypes.push(t); }
+    if (style) { t.target = style.target; t.mode = style.mode; }
+  }
+  const styleText = t => t && t.mode
+    ? `${t.mode === 'high' ? 'Most' : 'Fewest'} points win${t.target ? `, ${t.mode === 'high' ? 'first to' : 'ends at'} ${t.target}` : ', no target'}`
+    : '';
+  function renameEverywhere(from, to) {
+    let n = 0;
+    S.games.forEach(g => { if (same(g.name, from)) { g.name = to; n++; } });
+    if (S.current && same(S.current.name, from)) S.current.name = to;
+    if (S.draft && same(S.draft.name, from)) S.draft.name = to;
+    return n;
+  }
+  const gamesNamed = name => S.games.filter(g => same(g.name, name)).length;
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); }
     catch (e) { toast('Could not save. Storage may be full.'); }
@@ -263,10 +297,10 @@
           <p class="step"><span class="pips"><i class="on"></i><i></i></span>Step 1 of 2</p>
           <h1 class="display">What are we playing ${partOfDay()}?</h1>
         </div>
-        <section class="paper form">${detailsEditor(d)}</section>`,
+        <section class="paper form">${detailsEditor(d, { applyStyle: true })}</section>`,
       bar: `<button class="btn primary wide" data-act="to-setup2">Next: who's playing</button>`,
       mount: root => {
-        mountDetails(root, d, save);
+        mountDetails(root, d, save, { applyStyle: true });
         if (!d.place && navigator.permissions && navigator.permissions.query) {
           navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted') locate(d, root); }).catch(() => {});
         }
@@ -274,13 +308,15 @@
     };
   }
 
-  function detailsEditor(o) {
-    const games = GAME_PRESETS;
+  function detailsEditor(o, opts = {}) {
+    const games = S.gameTypes.map(t => t.name);
+    const t = opts.applyStyle ? findType(o.name) : null;
     const places = S.known.places.filter(p => !same(p, o.place)).slice(0, 6);
     return `
       <label class="lbl" for="f-name">Game</label>
       <input class="input xl" id="f-name" value="${esc(o.name)}" placeholder="Name the game" autocomplete="off" autocapitalize="words" enterkeyhint="next">
-      <div class="chips">${games.map(g => `<button type="button" class="tag ${same(g, o.name) ? 'on' : ''}" data-name="${esc(g)}">${esc(g)}</button>`).join('')}</div>
+      <div class="chips">${games.map(g => `<button type="button" class="tag ${same(g, o.name) ? 'on' : ''}" data-name="${esc(g)}">${esc(g)}</button>`).join('')}<button type="button" class="tag edit" data-edit-games>${ICON.edit}Edit</button></div>
+      ${opts.applyStyle ? `<p class="hint" id="style-hint">${t && t.mode ? esc(`Uses your last ${t.name} setup: ${styleText(t).toLowerCase()}.`) : ''}</p>` : ''}
 
       <label class="lbl" for="f-when">When</label>
       <input class="input" type="datetime-local" id="f-when" value="${toLocalInput(o.when)}">
@@ -297,11 +333,22 @@
       <textarea class="input" id="f-notes" rows="3" placeholder="House rules, the bet, who owes snacks">${esc(o.notes || '')}</textarea>`;
   }
 
-  function mountDetails(root, o, changed) {
+  function mountDetails(root, o, changed, opts = {}) {
     const name = $('#f-name', root), when = $('#f-when', root), place = $('#f-place', root), notes = $('#f-notes', root);
     const syncTags = () => $$('[data-name]', root).forEach(b => b.classList.toggle('on', same(b.dataset.name, o.name)));
-    name.addEventListener('input', () => { o.name = name.value; syncTags(); changed(); });
-    $$('[data-name]', root).forEach(b => b.addEventListener('click', () => { o.name = b.dataset.name; name.value = o.name; syncTags(); changed(); }));
+    // On a new game, picking a known game also brings back how it's scored.
+    const applyStyle = () => {
+      if (!opts.applyStyle) return;
+      const t = findType(o.name);
+      const hint = $('#style-hint', root);
+      if (t && t.mode) {
+        o.target = t.target || 0; o.mode = t.mode;
+        if (hint) hint.textContent = `Uses your last ${t.name} setup: ${styleText(t).toLowerCase()}.`;
+      } else if (hint) hint.textContent = '';
+    };
+    name.addEventListener('input', () => { o.name = name.value; syncTags(); applyStyle(); changed(); });
+    $$('[data-name]', root).forEach(b => b.addEventListener('click', () => { o.name = b.dataset.name; name.value = o.name; syncTags(); applyStyle(); changed(); }));
+    $('[data-edit-games]', root).addEventListener('click', () => sheetGameTypes(opts.onTypesChanged || (() => render())));
     when.addEventListener('change', () => { const t = new Date(when.value).getTime(); if (isFinite(t)) { o.when = t; o.whenEdited = true; changed(); } });
     place.addEventListener('input', () => { o.place = place.value; o.placeAuto = false; changed(); });
     $$('[data-place]', root).forEach(b => b.addEventListener('click', () => { o.place = b.dataset.place; o.placeAuto = false; place.value = o.place; changed(); }));
@@ -401,13 +448,15 @@
         refresh();
       });
       const inp = $('[data-rename]', row);
-      inp.addEventListener('change', () => {
+      const rename = () => {
         const v = inp.value.trim();
+        if (v === p.name) return;
         if (!v) { inp.value = p.name; return; }
         if (o.players.some(x => x !== p && same(x.name, v))) { toast(`${v} is already at the table.`); inp.value = p.name; return; }
         p.name = v; refresh();
-      });
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+      };
+      inp.addEventListener('change', rename);
+      inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); rename(); } });
       $('[data-remove]', row).addEventListener('click', async () => {
         const scored = (o.rounds || []).some(r => typeof r.scores[p.id] === 'number' && r.scores[p.id] !== 0);
         if (scored && !(await ask({ title: `Remove ${p.name}?`, body: 'Their scores in this game go with them.', ok: 'Remove', danger: true }))) return;
@@ -482,7 +531,7 @@
       players: d.players.map(p => ({ ...p, name: p.name.trim() })).filter(p => p.name),
       rounds: [], status: 'live'
     };
-    remember('games', g.name);
+    upsertType(g.name, { target: g.target, mode: g.mode });
     remember('places', g.place);
     g.players.forEach(p => remember('names', p.name));
     S.current = g;
@@ -745,7 +794,88 @@
 
   function sheetDetails(g) {
     openSheet(`<h3><span>Game details</span><button data-close>Done</button></h3>${detailsEditor(g)}`,
-      sh => mountDetails(sh, g, () => { save(); render(); }));
+      sh => mountDetails(sh, g, () => { save(); render(); }, { onTypesChanged: () => { render(); } }));
+  }
+
+  // Manage the game pills: rename (fix typos), merge (rename to an existing name), delete.
+  function sheetGameTypes(onChanged) {
+    const draw = () => `
+      <h3><span>Your games</span><button data-close>Done</button></h3>
+      <p class="sheet-note">Fix a typo by renaming. Rename one game to match another to merge them. Past games and stats follow along.</p>
+      <ul class="gt-list">${S.gameTypes.map((t, i) => {
+        const n = gamesNamed(t.name);
+        return `
+          <li class="gt-row" data-i="${i}">
+            <input class="input" value="${esc(t.name)}" aria-label="Game name" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+            <span class="gt-meta">${n ? `${n} game${n === 1 ? '' : 's'}` : 'Not played'}${t.mode ? `<br>${esc(styleText(t))}` : ''}</span>
+            <button type="button" class="icon-btn plain" data-del-type aria-label="Remove ${esc(t.name)}">${ICON.trash}</button>
+          </li>`;
+      }).join('')}
+      </ul>
+      ${S.gameTypes.length ? '' : '<p class="empty-players">No games yet. Add one below.</p>'}
+      <form class="with-btn add-row" data-add-type>
+        <input class="input" id="new-type" placeholder="Add a game" autocomplete="off" autocapitalize="words" enterkeyhint="done">
+        <button class="btn small" type="submit">Add</button>
+      </form>`;
+    const mount = sh => {
+      const refresh = focus => {
+        save(); onChanged();
+        const top = sh.scrollTop;
+        sh.innerHTML = '<div class="grab"></div>' + draw();
+        mount(sh);
+        sh.scrollTop = top;
+        if (focus) { const el = $(focus, sh); if (el) el.focus(); }
+      };
+      $$('.gt-row', sh).forEach(row => {
+        const t = S.gameTypes[+row.dataset.i];
+        const inp = $('input', row);
+        let busy = false;
+        const apply = async () => {
+          if (busy || !S.gameTypes.includes(t)) return;
+          const to = inp.value.trim();
+          if (!to || to === t.name) { inp.value = t.name; return; }
+          busy = true;
+          const other = S.gameTypes.find(x => x !== t && same(x.name, to));
+          const n = gamesNamed(t.name);
+          if (other) {
+            const ok = await ask({
+              title: `Merge ${t.name} into ${other.name}?`,
+              body: n ? `${n} past game${n === 1 ? '' : 's'} will be renamed ${other.name}, and the stats combine.` : `${t.name} disappears from the list.`,
+              ok: 'Merge'
+            });
+            if (!ok) { inp.value = t.name; busy = false; return; }
+            renameEverywhere(t.name, other.name);
+            if (!other.mode && t.mode) { other.mode = t.mode; other.target = t.target; }
+            S.gameTypes = S.gameTypes.filter(x => x !== t);
+            toast(`Merged into ${other.name}.`);
+          } else {
+            const from = t.name;
+            t.name = to;
+            const moved = renameEverywhere(from, to);
+            toast(moved ? `Renamed. ${moved} past game${moved === 1 ? '' : 's'} updated.` : 'Renamed.');
+          }
+          refresh();
+        };
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); apply(); } });
+        inp.addEventListener('change', apply);
+        $('[data-del-type]', row).addEventListener('click', async () => {
+          const n = gamesNamed(t.name);
+          if (n && !(await ask({ title: `Remove ${t.name}?`, body: n === 1 ? 'It leaves the list of pills. The 1 past game with this name keeps it and stays in your stats.' : `It leaves the list of pills. The ${n} past games with this name keep it and stay in your stats.`, ok: 'Remove', danger: true }))) return;
+          S.gameTypes = S.gameTypes.filter(x => x !== t);
+          refresh();
+        });
+      });
+      $('[data-add-type]', sh).addEventListener('submit', e => {
+        e.preventDefault();
+        const inp = $('#new-type', sh);
+        const v = inp.value.trim();
+        if (!v) return;
+        if (findType(v)) { toast(`${v} is already on the list.`); inp.select(); return; }
+        S.gameTypes.push({ name: v });
+        refresh('#new-type');
+      });
+    };
+    openSheet(draw(), mount);
   }
 
   function sheetPlayers(g) {
@@ -1075,7 +1205,7 @@
         else if (m === 'erase') {
           closeSheet();
           if (await ask({ title: 'Erase everything?', body: 'Every game, player and score on this phone will be deleted. This can\u2019t be undone.', ok: 'Erase', danger: true })) {
-            S = blank(); save(); go('setup1'); toast('All clear.');
+            S = blank(); ensureGameTypes(); save(); go('setup1'); toast('All clear.');
           }
         }
       }));
@@ -1089,6 +1219,7 @@
           if (await ask({ title: 'Restore this backup?', body: `It has ${data.games.length} game${data.games.length === 1 ? '' : 's'}. Everything on this phone will be replaced.`, ok: 'Restore', danger: true })) {
             S = Object.assign(blank(), data);
             S.known = Object.assign(blank().known, data.known || {});
+            ensureGameTypes();
             save();
             go(S.current ? 'game' : 'home');
             toast('Backup restored.');

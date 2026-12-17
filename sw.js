@@ -2,7 +2,7 @@
 // Strategy: try the network first (so updates show up), but give up after
 // a short timeout and serve the cached copy. With no connection at all,
 // everything is served from the cache.
-const CACHE = 'scorekeeper-v6';
+const CACHE = 'scorekeeper-v7';
 const ASSETS = [
   '/',
   '/index.html',
