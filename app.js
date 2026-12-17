@@ -6,7 +6,8 @@
   // ---------------------------------------------------------------- constants
   const KEY = 'scorekeeper.v2';
   const OLD_KEY = 'scorekeeper.v1';
-  const COLORS = ['#d7263d', '#2364d2', '#7b3fc4', '#f08a24', '#1d1b22', '#e2569b', '#0f9d8a', '#c99a1e', '#5b6b7a', '#8a5a2b'];
+  // Order matters: neighbours are checked for colour-blind separation as chart lines.
+  const COLORS = ['#d7263d', '#2364d2', '#f08a24', '#0f9d8a', '#7b3fc4', '#e2569b', '#c99a1e', '#8a5a2b', '#5b6b7a', '#1d1b22'];
   const GAME_PRESETS = ['Cabo', 'Phase 10', 'Rummy'];
   const TARGETS = [50, 100, 250, 500];
   const TITLES = [
@@ -70,6 +71,7 @@
     trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
     download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
     upload: svg('<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>'),
+    share: svg('<path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v8h14v-8"/>'),
     shuffle: svg('<path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/>')
   };
   const MARK = `<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="4" y="7" width="15" height="21" rx="3" transform="rotate(-14 11.5 17.5)" fill="#f2b33d"/><g transform="rotate(8 19 15)"><rect x="12" y="4" width="15" height="21" rx="3" fill="#fffdf7"/><path d="M19.5 11.6c-.9-1.7-3.5-1.3-3.5.8 0 1.7 2 3.1 3.5 4.5 1.5-1.4 3.5-2.8 3.5-4.5 0-2.1-2.6-2.5-3.5-.8z" fill="#d7263d"/></g></svg>`;
@@ -243,7 +245,8 @@
     game: vGame,
     results: vSummary,
     detail: vSummary,
-    home: vHome
+    home: vHome,
+    stats: vStats
   };
 
   // ----- New game, step 1: the details
@@ -794,6 +797,7 @@
           <h1 class="champ-name">${esc(joinNames(winners.map(w => w.name)))}</h1>
           <p class="champ-title">${esc(g.title || TITLES[0])}</p>
           <p class="champ-score">${fmt(winners[0].total)} points${g.mode === 'low' ? ', the lowest at the table' : ''}</p>
+          <button class="share-btn" data-act="share">${ICON.share}Share the win</button>
         </section>
 
         <figure class="polaroid">
@@ -813,14 +817,17 @@
         <h2 class="felt-h">The details</h2>
         <dl class="paper facts">${facts.map(([k, v, cls]) => `<div class="fact ${cls || ''}"><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
 
+        ${raceChart(g)}
+
         <h2 class="felt-h">Score pad</h2>
         ${scorePad(g, false)}
         ${fresh ? '' : `<button class="quiet-danger" data-act="delete-game">Delete this game</button>`}`,
       bar: fresh
         ? `<button class="btn ghost" data-act="rematch">Rematch</button><button class="btn primary grow" data-go="home">Done</button>`
         : `<button class="btn primary wide" data-act="rematch">Rematch</button>`,
-      mount: () => {
+      mount: root => {
         loadGif(g);
+        mountRace(root, g);
         if (fresh && !view.celebrated) { view.celebrated = true; setTimeout(confetti, 350); }
       }
     };
@@ -916,11 +923,12 @@
           <h1 class="display">Past games</h1>
           <p class="sub">${games.length ? `${games.length} game${games.length === 1 ? '' : 's'} on the books` : 'Nothing on the books yet'}</p>
         </div>
+        ${homeTabs('home')}
         ${resume}
         ${hall.length ? `
           <h2 class="felt-h">Bragging rights</h2>
           <div class="hall">${hall.map((h, i) => `
-            <div class="hall-item ${i === 0 ? 'top' : ''}">${chip(h)}<strong>${esc(h.name)}</strong><span><b>${h.wins}</b> ${h.wins === 1 ? 'win' : 'wins'}</span></div>`).join('')}
+            <button class="hall-item ${i === 0 ? 'top' : ''}" data-player="${esc(pkey(h.name))}">${chip(h)}<strong>${esc(h.name)}</strong><span><b>${h.wins}</b> ${h.wins === 1 ? 'win' : 'wins'}</span></button>`).join('')}
           </div>` : ''}
         ${games.length ? `<h2 class="felt-h">Every game</h2><ul class="slips">${games.map(slip).join('')}</ul>` : `
           <div class="empty-home">
@@ -935,6 +943,24 @@
           </div>`}`,
       bar: `<button class="btn primary wide" data-act="new-game">Start a new game</button>`
     };
+  }
+
+  const pkey = name => String(name || '').trim().toLowerCase();
+
+  function homeHeader() {
+    return `
+      <header class="topbar">
+        <div class="brand">${MARK}Scorekeeper</div>
+        <span class="spacer"></span>
+        <button class="icon-btn" data-act="home-menu" aria-label="Back up or restore games">${ICON.more}</button>
+      </header>`;
+  }
+  function homeTabs(active) {
+    return `
+      <div class="tabs" role="tablist" aria-label="Past games or stats">
+        <button role="tab" aria-selected="${active === 'home'}" data-go="home">Games</button>
+        <button role="tab" aria-selected="${active === 'stats'}" data-go="stats">Stats</button>
+      </div>`;
   }
 
   function slip(g) {
@@ -1021,6 +1047,596 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  // ---------------------------------------------------------------- score race chart
+  function raceGeom(g) {
+    const series = g.players.map(p => ({ id: p.id, name: p.name, color: p.color, vals: [0] }));
+    g.rounds.forEach(r => series.forEach(s => {
+      const v = r.scores[s.id];
+      s.vals.push(s.vals[s.vals.length - 1] + (typeof v === 'number' ? v : 0));
+    }));
+    const n = g.rounds.length;
+    const all = series.flatMap(s => s.vals);
+    let lo = Math.min(0, ...all), hi = Math.max(...all);
+    if (g.target > 0 && g.target <= Math.max(hi, 1) * 1.5) hi = Math.max(hi, g.target);
+    if (hi === lo) hi = lo + 10;
+    const raw = (hi - lo) / 4;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const f = raw / mag;
+    const step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    const direct = series.length <= 4;
+    const W = 340, H = 220;
+    const m = { l: 32, r: direct ? 80 : 14, t: 12, b: 24 };
+    const dx = (W - m.l - m.r) / n;
+    const X = i => m.l + i * dx;
+    const Y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+    return { series, n, lo, hi, step, direct, W, H, m, dx, X, Y };
+  }
+
+  function leadStory(g, geo) {
+    let last = null, changes = 0;
+    for (let i = 1; i <= geo.n; i++) {
+      const vals = geo.series.map(s => s.vals[i]);
+      const best = g.mode === 'high' ? Math.max(...vals) : Math.min(...vals);
+      const leaders = geo.series.filter(s => s.vals[i] === best);
+      if (leaders.length === 1) {
+        if (last && last !== leaders[0].id) changes++;
+        last = leaders[0].id;
+      }
+    }
+    const winner = geo.series.find(s => s.id === last);
+    if (!changes && winner) return `${winner.name} led from start to finish.`;
+    return changes === 1 ? 'The lead changed hands once.' : `The lead changed hands ${changes} times.`;
+  }
+
+  function raceChart(g) {
+    if (g.legacy || g.rounds.length < 2 || g.players.length < 1) return '';
+    const geo = raceGeom(g);
+    const { W, H, m, n, X, Y } = geo;
+    let svgs = `<svg class="race" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="Score race: each player's running total after every round. Use the arrow keys to step through rounds.">`;
+    for (let v = geo.lo; v <= geo.hi + 1e-9; v += geo.step) {
+      const y = Y(v).toFixed(1);
+      svgs += `<line class="grid ${Math.abs(v) < 1e-9 ? 'zero' : ''}" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/>`;
+      svgs += `<text class="tick" x="${m.l - 6}" y="${y}" dy="3.5" text-anchor="end">${fmt(v)}</text>`;
+    }
+    const every = Math.ceil(n / 8);
+    for (let i = 0; i <= n; i++) {
+      const isLast = i === n;
+      if (i % every === 0 && !(isLast === false && n - i < every && n % every !== 0) || isLast) {
+        svgs += `<text class="tick" x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="middle">${i}</text>`;
+      }
+    }
+    if (g.target > 0 && g.target <= geo.hi) {
+      const y = Y(g.target).toFixed(1);
+      svgs += `<line class="target" x1="${m.l}" x2="${W - m.r}" y1="${y}" y2="${y}"/><text class="tlabel" x="${m.l + 4}" y="${(+y - 5).toFixed(1)}">Target ${g.target}</text>`;
+    }
+    geo.series.forEach(s => {
+      const d = s.vals.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+      svgs += `<path class="halo" d="${d}"/><path class="line" d="${d}" stroke="${esc(s.color)}"/>`;
+    });
+    geo.series.forEach(s => {
+      svgs += `<circle class="end" cx="${X(n).toFixed(1)}" cy="${Y(s.vals[n]).toFixed(1)}" r="4.5" fill="${esc(s.color)}"/>`;
+    });
+    if (geo.direct) {
+      const labels = geo.series.map(s => ({ s, y: Y(s.vals[n]) })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 15) labels[i].y = labels[i - 1].y + 15;
+      const over = labels.length ? labels[labels.length - 1].y - (H - m.b) : 0;
+      if (over > 0) labels.forEach(l => { l.y = Math.max(m.t, l.y - over); });
+      labels.forEach(l => {
+        const nm = l.s.name.length > 9 ? l.s.name.slice(0, 8) + '…' : l.s.name;
+        svgs += `<text class="dlabel" x="${(X(n) + 9).toFixed(1)}" y="${l.y.toFixed(1)}" dy="4"><tspan class="dl-name">${esc(nm)}</tspan> <tspan class="dl-val">${fmt(l.s.vals[n])}</tspan></text>`;
+      });
+    }
+    svgs += `<line class="xhair" x1="0" x2="0" y1="${m.t}" y2="${H - m.b}"/><g class="hdots"></g></svg>`;
+    const legend = geo.series.length >= 2
+      ? `<div class="legend">${geo.series.map(s => `<span><i style="background:${esc(s.color)}"></i>${esc(s.name)}</span>`).join('')}</div>`
+      : '';
+    return `
+      <h2 class="felt-h">Score race</h2>
+      <section class="paper race-card">
+        <p class="race-note">${esc(leadStory(g, geo))}</p>
+        ${legend}
+        <div class="race-wrap" data-race>${svgs}<div class="race-tip" hidden></div></div>
+        <p class="race-hint">Touch the chart to see the scores after any round.</p>
+      </section>`;
+  }
+
+  function mountRace(root, g) {
+    const wrap = $('[data-race]', root);
+    if (!wrap) return;
+    const geo = raceGeom(g);
+    const svgEl = $('svg', wrap), tip = $('.race-tip', wrap), xh = $('.xhair', svgEl), dots = $('.hdots', svgEl);
+    let idx = null;
+    const show = i => {
+      idx = Math.max(0, Math.min(geo.n, i));
+      const x = geo.X(idx);
+      xh.setAttribute('x1', x); xh.setAttribute('x2', x);
+      xh.style.visibility = 'visible';
+      dots.innerHTML = geo.series.map(s => `<circle cx="${x}" cy="${geo.Y(s.vals[idx])}" r="4.5" fill="${esc(s.color)}"/>`).join('');
+      tip.replaceChildren();
+      const h = document.createElement('p');
+      h.className = 'tip-h';
+      h.textContent = idx === 0 ? 'Start' : `After round ${idx}`;
+      tip.append(h);
+      [...geo.series]
+        .sort((a, b) => g.mode === 'high' ? b.vals[idx] - a.vals[idx] : a.vals[idx] - b.vals[idx])
+        .forEach(s => {
+          const row = document.createElement('div'); row.className = 'tip-row';
+          const k = document.createElement('i'); k.style.background = s.color;
+          const v = document.createElement('b'); v.textContent = fmt(s.vals[idx]);
+          const nm = document.createElement('span'); nm.textContent = s.name;
+          row.append(k, v, nm);
+          tip.append(row);
+        });
+      tip.hidden = false;
+      const rect = svgEl.getBoundingClientRect();
+      const px = x * rect.width / geo.W;
+      const tw = tip.offsetWidth;
+      let left = px + 14;
+      if (left + tw > rect.width) left = px - 14 - tw;
+      tip.style.left = Math.max(0, left) + 'px';
+    };
+    const hide = () => { xh.style.visibility = 'hidden'; dots.innerHTML = ''; tip.hidden = true; idx = null; };
+    wrap._hide = hide;
+    const at = e => {
+      const rect = svgEl.getBoundingClientRect();
+      const x = (e.clientX - rect.left) * geo.W / rect.width;
+      return Math.round((x - geo.m.l) / geo.dx);
+    };
+    svgEl.addEventListener('pointerdown', e => show(at(e)));
+    svgEl.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' || e.buttons) show(at(e)); });
+    svgEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
+    svgEl.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight') { e.preventDefault(); show(idx == null ? 0 : idx + 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); show(idx == null ? geo.n : idx - 1); }
+      else if (e.key === 'Escape') hide();
+    });
+    svgEl.addEventListener('blur', hide);
+  }
+
+  // ---------------------------------------------------------------- share card
+  let shareUrl = null;
+
+  function shareText(g) {
+    const st = standings(g);
+    const winners = st.filter(p => p.rank === 1);
+    const who = joinNames(winners.map(w => w.name));
+    return `🏆 ${who} won ${g.name}${g.place ? ' at ' + g.place : ''}! ` + st.map(p => `${p.name} ${fmt(p.total)}`).join(', ');
+  }
+
+  function rr(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function fitFont(ctx, text, weight, size, family, maxW) {
+    let s = size;
+    do { ctx.font = `${weight} ${s}px ${family}`; s -= 2; } while (ctx.measureText(text).width > maxW && s > 18);
+  }
+
+  function drawChip(ctx, cx, cy, r, color, letter) {
+    const segs = 16;
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2 + 0.19;
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a, a + Math.PI * 2 / segs); ctx.closePath();
+      ctx.fillStyle = i % 2 ? '#ffffff' : color; ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = r * 0.05; ctx.strokeStyle = color; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.66, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, r * 0.56, 0, Math.PI * 2); ctx.lineWidth = r * 0.035; ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.round(r * 0.8)}px Bricolage, sans-serif`;
+    ctx.fillText(letter, cx, cy + r * 0.04);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  function drawShades(ctx, cx, top, w) {
+    const s = w / 64, x0 = cx - w / 2;
+    const px = (x, y, ww, hh, c) => { ctx.fillStyle = c; ctx.fillRect(x0 + x * s, top + y * s, ww * s, hh * s); };
+    [[0, 0, 64, 3], [3, 3, 25, 6], [5, 9, 21, 2], [8, 11, 15, 2], [36, 3, 25, 6], [38, 9, 21, 2], [41, 11, 15, 2]].forEach(r => px(...r, '#111'));
+    [[7, 4, 3, 2], [10, 6, 3, 2], [40, 4, 3, 2], [43, 6, 3, 2]].forEach(r => px(...r, '#fff'));
+  }
+
+  function drawRace(ctx, g, geo, box) {
+    const { series, n } = geo;
+    const lo = geo.lo, hi = geo.hi;
+    const L = box.x + 70, R = box.x + box.w - (geo.direct ? 190 : 30), T = box.y, B = box.y + box.h;
+    const X = i => L + i * (R - L) / n;
+    const Y = v => T + (hi - v) / (hi - lo) * (B - T);
+    ctx.font = '600 22px Bricolage, sans-serif';
+    for (let v = lo; v <= hi + 1e-9; v += geo.step) {
+      ctx.strokeStyle = Math.abs(v) < 1e-9 ? '#d9d0bf' : '#ece5d7'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(L, Y(v)); ctx.lineTo(R, Y(v)); ctx.stroke();
+      ctx.fillStyle = '#625d69'; ctx.textAlign = 'right'; ctx.fillText(fmt(v), L - 14, Y(v) + 8);
+    }
+    const every = Math.ceil(n / 8);
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= n; i++) if (i % every === 0 || i === n) ctx.fillText(String(i), X(i), B + 38);
+    if (g.target > 0 && g.target <= hi) {
+      ctx.setLineDash([10, 10]); ctx.strokeStyle = '#625d69'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(L, Y(g.target)); ctx.lineTo(R, Y(g.target)); ctx.stroke(); ctx.setLineDash([]);
+      ctx.textAlign = 'left'; ctx.fillText(`Target ${g.target}`, L + 8, Y(g.target) - 12);
+    }
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    series.forEach(s => {
+      const path = () => { ctx.beginPath(); s.vals.forEach((v, i) => i ? ctx.lineTo(X(i), Y(v)) : ctx.moveTo(X(i), Y(v))); };
+      path(); ctx.strokeStyle = '#fffdf7'; ctx.lineWidth = 14; ctx.stroke();
+      path(); ctx.strokeStyle = s.color; ctx.lineWidth = 6; ctx.stroke();
+    });
+    series.forEach(s => {
+      ctx.beginPath(); ctx.arc(X(n), Y(s.vals[n]), 11, 0, Math.PI * 2);
+      ctx.fillStyle = s.color; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#fffdf7'; ctx.stroke();
+    });
+    if (geo.direct) {
+      const labels = series.map(s => ({ s, y: Y(s.vals[n]) })).sort((a, b) => a.y - b.y);
+      for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 34) labels[i].y = labels[i - 1].y + 34;
+      const over = labels.length ? labels[labels.length - 1].y - B : 0;
+      if (over > 0) labels.forEach(l => { l.y = Math.max(T, l.y - over); });
+      ctx.textAlign = 'left';
+      labels.forEach(l => {
+        const nm = l.s.name.length > 9 ? l.s.name.slice(0, 8) + '…' : l.s.name;
+        ctx.font = '750 26px Bricolage, sans-serif'; ctx.fillStyle = '#1d1b22';
+        ctx.fillText(nm, X(n) + 22, l.y + 9);
+        const w = ctx.measureText(nm + ' ').width;
+        ctx.font = '600 26px Bricolage, sans-serif'; ctx.fillStyle = '#625d69';
+        ctx.fillText(fmt(l.s.vals[n]), X(n) + 22 + w, l.y + 9);
+      });
+    } else {
+      // legend row under the plot
+      let lx = L, ly = B + 84;
+      ctx.font = '600 24px Bricolage, sans-serif'; ctx.textAlign = 'left';
+      series.forEach(s => {
+        const w = ctx.measureText(s.name).width + 64;
+        if (lx + w > box.x + box.w) { lx = L; ly += 38; }
+        ctx.fillStyle = s.color; ctx.fillRect(lx, ly - 10, 26, 6);
+        ctx.fillStyle = '#625d69'; ctx.fillText(s.name, lx + 34, ly);
+        lx += w;
+      });
+    }
+  }
+
+  async function buildShareCard(g) {
+    try {
+      await Promise.all([
+        document.fonts.load('700 100px Kalam'),
+        document.fonts.load('800 60px Bricolage'),
+        document.fonts.load('600 30px Bricolage')
+      ]);
+    } catch (e) {}
+    const st = standings(g);
+    const winners = st.filter(p => p.rank === 1);
+    const geo = !g.legacy && g.rounds.length >= 2 ? raceGeom(g) : null;
+    const W = 1080, P = 72, rowH = 100;
+    const standTop = 900;
+    const standH = 40 + st.length * rowH;
+    const chartTop = standTop + standH + 44;
+    const legendRows = geo && !geo.direct ? Math.ceil(geo.series.length / 3) : 0;
+    const chartH = geo ? 560 + legendRows * 38 : 0;
+    const H = (geo ? chartTop + chartH : standTop + standH) + 120;
+
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    const bg = x.createRadialGradient(W / 2, 0, 80, W / 2, H * 0.45, H);
+    bg.addColorStop(0, '#17644b'); bg.addColorStop(1, '#0a3528');
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
+
+    // header
+    const when = g.when || g.startedAt;
+    x.textAlign = 'left'; x.fillStyle = '#ebf3ee'; x.font = '800 34px Bricolage, sans-serif';
+    x.fillText('Scorekeeper', P, 96);
+    x.textAlign = 'right'; x.fillStyle = '#a3c4b5'; x.font = '600 30px Bricolage, sans-serif';
+    x.fillText(new Date(when).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), W - P, 96);
+    x.textAlign = 'center'; x.fillStyle = '#ebf3ee';
+    fitFont(x, g.name, 800, 68, 'Bricolage, sans-serif', W - 2 * P);
+    x.fillText(g.name, W / 2, 196);
+    if (g.place) {
+      x.fillStyle = '#a3c4b5';
+      fitFont(x, g.place, 600, 32, 'Bricolage, sans-serif', W - 2 * P);
+      x.fillText(g.place, W / 2, 246);
+    }
+
+    // winner chips with shades
+    const r = 116, cy = 420;
+    const gap = 40, totalW = winners.length * 2 * r + (winners.length - 1) * gap;
+    winners.slice(0, 3).forEach((w, i) => {
+      const cx = W / 2 - totalW / 2 + r + i * (2 * r + gap);
+      x.save(); x.shadowColor = 'rgba(0,0,0,.3)'; x.shadowOffsetY = 12; x.shadowBlur = 0;
+      x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = w.color; x.fill(); x.restore();
+      drawChip(x, cx, cy, r, w.color, initial(w.name));
+      drawShades(x, cx, cy - r * 0.18, r * 1.55);
+    });
+    x.textAlign = 'center';
+    x.fillStyle = '#f2b33d'; x.font = '750 34px Bricolage, sans-serif';
+    x.fillText(winners.length > 1 ? 'Winners, plural' : 'Winner winner', W / 2, 610);
+    x.save(); x.translate(W / 2, 730); x.rotate(-0.035);
+    fitFont(x, joinNames(winners.map(w => w.name)), 700, 140, 'Kalam, cursive', W - 2 * P);
+    x.fillStyle = 'rgba(0,0,0,.28)'; x.fillText(joinNames(winners.map(w => w.name)), 0, 6);
+    x.fillStyle = '#ffffff'; x.fillText(joinNames(winners.map(w => w.name)), 0, 0);
+    x.restore();
+    x.fillStyle = '#ebf3ee';
+    fitFont(x, g.title || '', 750, 40, 'Bricolage, sans-serif', W - 2 * P);
+    x.fillText(g.title || '', W / 2, 808);
+    x.fillStyle = '#a3c4b5'; x.font = '600 30px Bricolage, sans-serif';
+    x.fillText(`${fmt(winners[0].total)} points${g.mode === 'low' ? ', lowest at the table' : ''}`, W / 2, 854);
+
+    // standings card
+    x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 40; x.shadowOffsetY = 18;
+    rr(x, P, standTop, W - 2 * P, standH, 36); x.fillStyle = '#fffdf7'; x.fill(); x.restore();
+    const medals = ['🥇', '🥈', '🥉'];
+    st.forEach((p, i) => {
+      const cyRow = standTop + 20 + i * rowH + rowH / 2;
+      if (i > 0) {
+        x.setLineDash([8, 8]); x.strokeStyle = '#e4ddcf'; x.lineWidth = 2;
+        x.beginPath(); x.moveTo(P + 32, cyRow - rowH / 2); x.lineTo(W - P - 32, cyRow - rowH / 2); x.stroke(); x.setLineDash([]);
+      }
+      const spoon = st.length >= 3 && p.rank === st.length && p.rank !== 1;
+      x.textAlign = 'center';
+      if (p.rank <= 3 || spoon) { x.font = '44px system-ui, sans-serif'; x.fillText(spoon ? '🥄' : medals[p.rank - 1], P + 62, cyRow + 16); }
+      else { x.fillStyle = '#625d69'; x.font = '750 34px Bricolage, sans-serif'; x.fillText(String(p.rank), P + 62, cyRow + 12); }
+      drawChip(x, P + 142, cyRow, 32, p.color, initial(p.name));
+      x.textAlign = 'left'; x.fillStyle = '#1d1b22';
+      fitFont(x, p.name, 750, 40, 'Bricolage, sans-serif', W - 2 * P - 400);
+      x.fillText(p.name, P + 196, cyRow + 14);
+      x.textAlign = 'right';
+      x.font = '700 60px Kalam, cursive';
+      x.fillStyle = p.rank === 1 ? '#d7263d' : '#233a78';
+      const tx = W - P - 48;
+      x.fillText(fmt(p.total), tx, cyRow + 22);
+      if (p.rank === 1) {
+        const tw = x.measureText(fmt(p.total)).width;
+        x.save(); x.translate(tx - tw / 2, cyRow + 2); x.rotate(-0.09);
+        x.beginPath(); x.ellipse(0, 0, tw / 2 + 26, 40, 0, 0, Math.PI * 2);
+        x.strokeStyle = '#d7263d'; x.lineWidth = 4; x.stroke(); x.restore();
+      }
+    });
+
+    // race chart card
+    if (geo) {
+      x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 40; x.shadowOffsetY = 18;
+      rr(x, P, chartTop, W - 2 * P, chartH, 36); x.fillStyle = '#fffdf7'; x.fill(); x.restore();
+      x.textAlign = 'left'; x.fillStyle = '#1d1b22'; x.font = '800 36px Bricolage, sans-serif';
+      x.fillText('Score race', P + 40, chartTop + 66);
+      x.fillStyle = '#625d69'; x.font = '550 28px Bricolage, sans-serif';
+      x.fillText(leadStory(g, geo), P + 40, chartTop + 108);
+      drawRace(x, g, geo, { x: P + 20, y: chartTop + 150, w: W - 2 * P - 40, h: 330 });
+    }
+
+    x.textAlign = 'center'; x.fillStyle = '#a3c4b5'; x.font = '600 28px Bricolage, sans-serif';
+    x.fillText('Kept with Scorekeeper', W / 2, H - 52);
+
+    const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+    const slugName = (g.name || 'game').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'game';
+    const file = new File([blob], `${slugName}-winner.png`, { type: 'image/png' });
+    return { blob, file, text: shareText(g) };
+  }
+
+  function downloadBlob(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  function openShare(g) {
+    openSheet(`
+      <h3><span>Share the win</span><button data-close>Close</button></h3>
+      <div class="share-preview loading" id="share-prev"></div>
+      <div class="sheet-actions">
+        <button class="btn quiet" data-save-img disabled>Save image</button>
+        <button class="btn primary grow" data-share-img disabled>${ICON.share}Share</button>
+      </div>
+      <p class="sheet-note share-hint">You can also press and hold the picture to save or share it.</p>`, async sh => {
+      let card;
+      try { card = await buildShareCard(g); }
+      catch (e) { toast('Could not make the picture.'); return; }
+      if (!sh.classList.contains('open') || !$('#share-prev', sh)) return;
+      if (shareUrl) URL.revokeObjectURL(shareUrl);
+      shareUrl = URL.createObjectURL(card.blob);
+      const prev = $('#share-prev', sh);
+      prev.classList.remove('loading');
+      prev.innerHTML = `<img src="${shareUrl}" alt="Result card for ${esc(g.name)}">`;
+      const shareBtn = $('[data-share-img]', sh), saveBtn = $('[data-save-img]', sh);
+      shareBtn.disabled = false; saveBtn.disabled = false;
+      shareBtn.addEventListener('click', async () => {
+        const data = { files: [card.file], text: card.text };
+        if (navigator.canShare && navigator.canShare({ files: [card.file] })) {
+          try { await navigator.share(data); } catch (e) { if (e.name !== 'AbortError') downloadBlob(card.blob, card.file.name); }
+        } else if (navigator.share) {
+          try { await navigator.share({ text: card.text }); } catch (e) {}
+        } else {
+          downloadBlob(card.blob, card.file.name);
+        }
+      });
+      saveBtn.addEventListener('click', () => downloadBlob(card.blob, card.file.name));
+    });
+  }
+
+  // ---------------------------------------------------------------- player stats
+  function computeStats(filter) {
+    const games = S.games
+      .filter(g => !filter || same(g.name, filter))
+      .slice()
+      .sort((a, b) => (a.when || a.startedAt) - (b.when || b.startedAt));
+    const P = {};
+    let rounds = 0, ms = 0;
+    const placeCount = {}, gameCount = {};
+    let closest = null;
+
+    games.forEach(g => {
+      rounds += g.legacy ? (g.legacyRounds || 0) : g.rounds.length;
+      if (!g.legacy && g.endedAt) ms += Math.max(0, g.endedAt - g.startedAt);
+      if (g.place) placeCount[g.place] = (placeCount[g.place] || 0) + 1;
+      gameCount[g.name] = (gameCount[g.name] || 0) + 1;
+      const st = standings(g);
+      const count = st.length;
+      if (count >= 2 && st[0].rank === 1 && st[1].rank === 2) {
+        const margin = Math.abs(st[0].total - st[1].total);
+        if (!closest || margin < closest.margin) closest = { margin, game: g.name, who: st[0].name, when: g.when || g.startedAt };
+      }
+      st.forEach(p => {
+        const k = pkey(p.name);
+        const o = P[k] || (P[k] = { key: k, name: p.name, color: p.color, played: 0, wins: 0, placeSum: 0, spoons: 0, cur: 0, best: 0, form: [], h2h: {}, bestRound: null, byGame: {} });
+        o.name = p.name; o.color = p.color;
+        o.played++; o.placeSum += p.rank;
+        const bg = o.byGame[g.name] || (o.byGame[g.name] = { played: 0, wins: 0 });
+        bg.played++;
+        if (p.rank === 1) { o.wins++; bg.wins++; o.cur++; o.best = Math.max(o.best, o.cur); } else o.cur = 0;
+        const spoon = count >= 3 && p.rank === count && p.rank !== 1;
+        if (spoon) o.spoons++;
+        o.form.push({ rank: p.rank, spoon, game: g.name, when: g.when || g.startedAt });
+        st.forEach(q => {
+          if (q === p) return;
+          const kq = pkey(q.name);
+          const h = o.h2h[kq] || (o.h2h[kq] = { key: kq, name: q.name, color: q.color, w: 0, l: 0, t: 0 });
+          h.name = q.name; h.color = q.color;
+          if (p.rank < q.rank) h.w++; else if (p.rank > q.rank) h.l++; else h.t++;
+        });
+      });
+      if (!g.legacy && g.mode === 'high') {
+        g.rounds.forEach(r => g.players.forEach(p => {
+          const v = r.scores[p.id];
+          const o = P[pkey(p.name)];
+          if (o && typeof v === 'number' && (!o.bestRound || v > o.bestRound.v)) o.bestRound = { v, game: g.name };
+        }));
+      }
+    });
+
+    const players = Object.values(P).map(o => ({ ...o, rate: o.played ? o.wins / o.played : 0, avg: o.played ? o.placeSum / o.played : 0 }));
+    players.sort((a, b) => b.wins - a.wins || b.rate - a.rate || a.avg - b.avg || b.played - a.played);
+    const top = (obj) => Object.entries(obj).sort((a, b) => b[1] - a[1])[0];
+    return {
+      games, players, rounds, ms,
+      topPlace: top(placeCount), topGame: top(gameCount), closest
+    };
+  }
+
+  const pct = r => `${Math.round(r * 100)}%`;
+  const avgPlace = a => a ? (Math.round(a * 10) / 10).toFixed(1) : '–';
+  const timeTotal = ms => {
+    const m = Math.round(ms / 60000);
+    if (!m) return '–';
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60), r = m % 60;
+    return r ? `${h}h ${r}m` : `${h} hr`;
+  };
+
+  function vStats() {
+    const filter = view.filter || '';
+    const types = uniq(S.games.map(g => g.name));
+    const d = computeStats(filter);
+    const scopeText = filter ? `${filter} only` : 'Across every game';
+
+    let body = '';
+    if (!d.games.length) {
+      body = `
+        <div class="empty-home">
+          <h2>No numbers yet</h2>
+          <p>Finish a game and the stats start counting.</p>
+        </div>`;
+    } else {
+      const fourth = filter
+        ? ['Favorite spot', d.topPlace ? d.topPlace[0] : '–']
+        : ['Most played', d.topGame ? d.topGame[0] : '–'];
+      body += `
+        <div class="tiles">
+          <div class="tile"><b>${d.games.length}</b><span>${d.games.length === 1 ? 'Game' : 'Games'} played</span></div>
+          <div class="tile"><b>${d.rounds}</b><span>Rounds dealt</span></div>
+          <div class="tile"><b class="${timeTotal(d.ms).length > 6 ? 'sm' : ''}">${esc(timeTotal(d.ms))}</b><span>At the table</span></div>
+          <div class="tile"><b class="sm">${esc(fourth[1])}</b><span>${fourth[0]}</span></div>
+        </div>
+
+        <h2 class="felt-h">Leaderboard <small>Tap a player</small></h2>
+        <section class="paper">
+          <table class="lb">
+            <thead><tr><th scope="col">Player</th><th scope="col">Wins</th><th scope="col">Played</th><th scope="col">Win %</th><th scope="col">Avg place</th></tr></thead>
+            <tbody>${d.players.map((p, i) => `
+              <tr class="tap" data-player="${esc(p.key)}" tabindex="0">
+                <td><span class="who"><span class="r">${i + 1}</span>${chip(p, 'sm')}<span class="nm">${esc(p.name)}</span></span></td>
+                <td class="wins">${p.wins}</td>
+                <td>${p.played}</td>
+                <td>${pct(p.rate)}</td>
+                <td>${avgPlace(p.avg)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </section>`;
+
+      const records = [];
+      const streak = d.players.slice().sort((a, b) => b.best - a.best)[0];
+      if (streak && streak.best >= 2) records.push({ suit: '♥', title: 'Longest win streak', who: streak.name, text: `${streak.best} wins in a row` });
+      const big = d.players.filter(p => p.bestRound).sort((a, b) => b.bestRound.v - a.bestRound.v)[0];
+      if (big) records.push({ suit: '♦', title: 'Biggest round', who: big.name, text: `${fmt(big.bestRound.v)} points in ${big.bestRound.game}` });
+      if (d.closest && d.games.length >= 2) records.push({ suit: '♣', title: 'Closest finish', who: d.closest.who, text: `Won ${d.closest.game} by ${fmt(d.closest.margin)}` });
+      const spoon = d.players.slice().sort((a, b) => b.spoons - a.spoons)[0];
+      if (spoon && spoon.spoons >= 1) records.push({ suit: '♠', title: 'Most wooden spoons', who: spoon.name, text: `${spoon.spoons} last-place finish${spoon.spoons === 1 ? '' : 'es'}` });
+      if (records.length) body += `<h2 class="felt-h">Records</h2><div class="awards">${records.map(awardCard).join('')}</div>`;
+    }
+
+    return {
+      html: `
+        ${homeHeader()}
+        <div class="hero">
+          <h1 class="display">Stats</h1>
+          <p class="sub">${esc(scopeText)}</p>
+        </div>
+        ${homeTabs('stats')}
+        ${types.length > 1 ? `
+          <div class="filters" role="group" aria-label="Filter by game">
+            <button class="ftag ${!filter ? 'on' : ''}" data-filter="">All games</button>
+            ${types.map(t => `<button class="ftag ${same(t, filter) ? 'on' : ''}" data-filter="${esc(t)}">${esc(t)}</button>`).join('')}
+          </div>` : ''}
+        ${body}`,
+      bar: `<button class="btn primary wide" data-act="new-game">Start a new game</button>`
+    };
+  }
+
+  function sheetPlayer(key, filter) {
+    const d = computeStats(filter || '');
+    const p = d.players.find(x => x.key === key);
+    if (!p) { toast(filter ? `No ${filter} games for this player yet.` : 'No games for this player yet.'); return; }
+    const form = p.form.slice(-10).reverse();
+    const h2h = Object.values(p.h2h).sort((a, b) => (b.w + b.l + b.t) - (a.w + a.l + a.t));
+    const favGame = !filter ? Object.entries(p.byGame).sort((a, b) => b[1].wins - a[1].wins || b[1].played - a[1].played)[0] : null;
+    const facts = [
+      ['Current streak', p.cur ? `${p.cur} win${p.cur === 1 ? '' : 's'} in a row` : 'No active streak'],
+      ['Best streak', p.best ? `${p.best} win${p.best === 1 ? '' : 's'} in a row` : 'Still waiting on the first win'],
+      ['Wooden spoons', String(p.spoons)],
+      p.bestRound ? ['Biggest round', `${fmt(p.bestRound.v)} in ${p.bestRound.game}`] : null,
+      favGame && favGame[1].wins ? ['Best game', `${favGame[0]}, ${favGame[1].wins} of ${favGame[1].played} won`] : null
+    ].filter(Boolean);
+
+    openSheet(`
+      <h3><span class="ps-head">${chip(p)}<span>${esc(p.name)}</span></span><button data-close>Done</button></h3>
+      <p class="sheet-note">${esc(filter ? `${filter} only` : 'Across every game')}</p>
+      <div class="tiles">
+        <div class="tile"><b>${p.played}</b><span>Played</span></div>
+        <div class="tile"><b>${p.wins}</b><span>Wins</span></div>
+        <div class="tile"><b>${pct(p.rate)}</b><span>Win rate</span></div>
+        <div class="tile"><b>${avgPlace(p.avg)}</b><span>Average place</span></div>
+      </div>
+
+      <p class="lbl">Recent form <span class="lbl-note">newest first</span></p>
+      <div class="form-row">${form.map(f => `<span class="form-chip ${f.rank === 1 ? 'win' : f.spoon ? 'spoon' : ''}" title="${esc(f.game)}">${f.rank === 1 ? ICON.crown : f.rank}</span>`).join('')}</div>
+
+      <dl class="facts plain">${facts.map(([k, v]) => `<div class="fact"><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+
+      ${h2h.length ? `
+        <p class="lbl">Head to head <span class="lbl-note">times finished above, below</span></p>
+        <ul class="h2h">${h2h.map(h => `
+          <li>${chip(h, 'sm')}<span class="h2h-name">vs ${esc(h.name)}</span><span class="rec">${h.w}–${h.l}${h.t ? `<small>, ${h.t} tie${h.t === 1 ? '' : 's'}</small>` : ''}</span></li>`).join('')}
+        </ul>` : ''}`);
   }
 
   // ---------------------------------------------------------------- sheet, dialog, toast
@@ -1144,6 +1760,12 @@
     const open = e.target.closest('[data-open]');
     if (open) { go('detail', { id: open.dataset.open }); return; }
 
+    const filt = e.target.closest('[data-filter]');
+    if (filt) { view.filter = filt.dataset.filter; render(); return; }
+
+    const pl = e.target.closest('[data-player]');
+    if (pl) { sheetPlayer(pl.dataset.player, view.name === 'stats' ? view.filter : ''); return; }
+
     const row = e.target.closest('tr[data-round]');
     if (row && view.name === 'game') { sheetRound(row.dataset.round); return; }
 
@@ -1169,6 +1791,10 @@
       save();
       loadGif(g);
     }
+    else if (act === 'share') {
+      const g = S.games.find(x => x.id === view.id);
+      if (g) openShare(g);
+    }
     else if (act === 'rematch') {
       const g = S.games.find(x => x.id === view.id);
       if (g) rematch(g);
@@ -1182,7 +1808,15 @@
       }
     }
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && sheet.classList.contains('open')) closeSheet(); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && sheet.classList.contains('open')) closeSheet();
+    const pl = e.target.closest && e.target.closest('tr[data-player]');
+    if (pl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); sheetPlayer(pl.dataset.player, view.filter || ''); }
+  });
+  // Tapping anywhere else hides an open chart readout.
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('[data-race]')) $$('[data-race]').forEach(w => w._hide && w._hide());
+  });
 
   render();
 

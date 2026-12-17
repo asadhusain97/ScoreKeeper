@@ -10,7 +10,9 @@ A score tracker for card games and game nights, built for the iPhone Home Screen
 2. **New game, step 2:** players (poker-chip avatars, recent players one tap away) and scoring: a target score and whether the most or fewest points wins.
 3. **Score pad:** add a round after each hand, tap any round to fix it. The leader's total gets circled.
 4. **End game:** confetti, a winner title, a celebratory GIF, final standings and awards (Hot hand, Comeback kid, Ice cold, Wooden spoon).
-5. **Past games:** every finished game with place, winner and all-time win counts. Back up or restore from the ⋯ menu.
+5. **Score race:** a chart of everyone's running total, round by round. Touch it to read the scores at any point.
+6. **Share the win:** turns the result into a picture (winner, standings, score race) to send to the group chat.
+7. **Past games and stats:** every finished game, plus a stats tab with a leaderboard, records and a profile for each player (form, streaks, head to head), for all games or one game type. Back up or restore from the ⋯ menu.
 
 ## Tech
 
