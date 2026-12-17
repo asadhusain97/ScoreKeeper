@@ -7,7 +7,7 @@
   const KEY = 'scorekeeper.v2';
   const OLD_KEY = 'scorekeeper.v1';
   const COLORS = ['#d7263d', '#2364d2', '#7b3fc4', '#f08a24', '#1d1b22', '#e2569b', '#0f9d8a', '#c99a1e', '#5b6b7a', '#8a5a2b'];
-  const GAME_PRESETS = ['Uno', 'Rummy', 'Hearts', 'Spades', 'Phase 10', 'Yahtzee', 'Poker', 'Skip-Bo'];
+  const GAME_PRESETS = ['Cabo', 'Phase 10', 'Rummy'];
   const TARGETS = [50, 100, 250, 500];
   const TITLES = [
     'Certified card shark',
@@ -272,7 +272,7 @@
   }
 
   function detailsEditor(o) {
-    const games = uniq([...S.known.games, ...GAME_PRESETS]).slice(0, 8);
+    const games = GAME_PRESETS;
     const places = S.known.places.filter(p => !same(p, o.place)).slice(0, 6);
     return `
       <label class="lbl" for="f-name">Game</label>

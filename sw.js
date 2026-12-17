@@ -2,7 +2,7 @@
 // Strategy: try the network first (so updates show up), but give up after
 // a short timeout and serve the cached copy. With no connection at all,
 // everything is served from the cache.
-const CACHE = 'scorekeeper-v2';
+const CACHE = 'scorekeeper-v3';
 const ASSETS = [
   '/',
   '/index.html',
@@ -12,6 +12,8 @@ const ASSETS = [
   '/fonts/bricolage.woff2',
   '/fonts/kalam-400.woff2',
   '/fonts/kalam-700.woff2',
+  '/apple-touch-icon.png',
+  '/favicon.ico',
   '/icons/apple-touch-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png'
