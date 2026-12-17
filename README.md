@@ -109,3 +109,7 @@ The repo is connected to [Vercel](https://vercel.com). Every push to `main` goes
 - GIFs: [GIPHY](https://giphy.com).
 - Reverse geocoding: [BigDataCloud](https://www.bigdatacloud.com).
 - The screenshots use made-up players.
+
+## License
+
+[MIT](LICENSE). The bundled fonts keep their own license (SIL Open Font License 1.1).
