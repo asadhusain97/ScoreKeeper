@@ -1,0 +1,1 @@
+{"name": "Scorekeeper", "short_name": "Scores", "start_url": "/", "display": "standalone", "background_color": "#111315", "theme_color": "#111315", "icons": [{"src": "/icons/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}]}

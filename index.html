@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scorekeeper">
+<meta name="theme-color" content="#111315">
+<meta name="description" content="Simple score tracker for card games and game nights.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/apple-touch-icon.png" type="image/png">
+<title>Scorekeeper</title>
+<style>
+  :root {
+    --bg: #111315;
+    --surface: #1a1d21;
+    --surface2: #23272c;
+    --line: #2f343a;
+    --text: #f2f3f5;
+    --muted: #9aa1ab;
+    --accent: #f5c542;
+    --accent-ink: #1d1700;
+    --danger: #ff6b6b;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input { font: inherit; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .app { max-width: 560px; margin: 0 auto; padding: 14px 16px 130px; }
+
+  /* Header */
+  .top { display: flex; align-items: center; gap: 8px; margin: 6px 0 14px; }
+  .title-btn { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0; }
+  .title-btn h1 { margin: 0; font-size: 26px; font-weight: 750; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .title-btn .sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+  .icon-btn {
+    width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--surface); display: grid; place-items: center; flex: none;
+  }
+  .icon-btn svg { width: 20px; height: 20px; stroke: var(--text); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Winner banner */
+  .winner {
+    border-radius: var(--radius); padding: 16px; margin-bottom: 14px;
+    background: linear-gradient(135deg, #f5c542, #f59e42); color: var(--accent-ink);
+    display: flex; align-items: center; gap: 12px; animation: pop .35s ease-out;
+  }
+  .winner .trophy { font-size: 34px; }
+  .winner .w-text { flex: 1; }
+  .winner strong { font-size: 19px; display: block; }
+  .winner span { font-size: 14px; opacity: .8; }
+  .winner button { background: var(--accent-ink); color: var(--accent); border: 0; border-radius: 10px; padding: 10px 12px; font-weight: 650; font-size: 14px; }
+  @keyframes pop { from { transform: scale(.96); opacity: 0; } to { transform: none; opacity: 1; } }
+
+  /* Leaderboard */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .board { padding: 6px 0; margin-bottom: 18px; }
+  .row { display: grid; grid-template-columns: 30px 1fr auto; align-items: center; gap: 10px; padding: 10px 14px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .rank { color: var(--muted); font-weight: 650; text-align: center; font-size: 15px; }
+  .row.lead .rank { color: var(--accent); }
+  .who { min-width: 0; }
+  .who .name { font-weight: 620; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+  .who .name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .who .meta { color: var(--muted); font-size: 13px; margin-top: 1px; }
+  .bar { height: 5px; background: var(--surface2); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 3px; transition: width .3s ease; }
+  .total { font-size: 28px; font-weight: 750; letter-spacing: -0.02em; text-align: right; }
+
+  .empty { padding: 28px 20px; text-align: center; color: var(--muted); }
+  .empty p { margin: 0 0 14px; }
+
+  /* Rounds table */
+  .section-h { display: flex; justify-content: space-between; align-items: baseline; margin: 0 2px 8px; }
+  .section-h h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; }
+  .section-h small { color: var(--muted); font-size: 13px; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { padding: 10px 10px; text-align: right; white-space: nowrap; font-size: 16px; }
+  th { font-size: 13px; color: var(--muted); font-weight: 650; border-bottom: 1px solid var(--line); max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+  th:first-child, td:first-child { text-align: left; color: var(--muted); position: sticky; left: 0; background: var(--surface); width: 44px; }
+  tbody tr { border-top: 1px solid var(--line); }
+  tbody tr:first-child { border-top: 0; }
+  tbody tr:active { background: var(--surface2); }
+  td.neg { color: var(--danger); }
+  td.blank { color: #555b63; }
+  tfoot td { border-top: 2px solid var(--line); font-weight: 750; }
+  .hint { color: var(--muted); font-size: 13px; text-align: center; margin-top: 10px; }
+
+  /* Buttons */
+  .btn {
+    border: 0; border-radius: 14px; padding: 14px 18px; font-weight: 650; font-size: 17px;
+    background: var(--surface2); color: var(--text);
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); }
+  .btn.danger { background: transparent; color: var(--danger); border: 1px solid #4a2a2c; }
+  .btn.block { width: 100%; }
+  .fab {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(18px + env(safe-area-inset-bottom));
+    width: min(528px, calc(100% - 32px)); height: 58px; border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 18px;
+  }
+
+  /* Sheet */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 10; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; z-index: 11;
+    background: var(--surface); border-top-left-radius: 22px; border-top-right-radius: 22px;
+    border: 1px solid var(--line); border-bottom: 0;
+    max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
+    padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
+    transform: translateY(105%); visibility: hidden;
+    transition: transform .25s cubic-bezier(.2,.8,.2,1), visibility 0s linear .25s;
+  }
+  .sheet.open { transform: none; visibility: visible; transition: transform .25s cubic-bezier(.2,.8,.2,1); }
+  .grab { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 4px auto 12px; }
+  .sheet h3 { margin: 0 0 14px; font-size: 21px; font-weight: 750; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h3 button { background: none; border: 0; color: var(--muted); font-size: 16px; font-weight: 500; padding: 4px; }
+  .label { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .06em; font-weight: 650; margin: 18px 0 8px; }
+
+  .field {
+    width: 100%; background: var(--surface2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 12px; padding: 12px 14px; font-size: 17px; outline: none;
+  }
+  .field:focus { border-color: var(--accent); }
+  .field.bad { border-color: var(--danger); }
+
+  .seg { display: flex; background: var(--surface2); border-radius: 12px; padding: 3px; border: 1px solid var(--line); }
+  .seg button { flex: 1; border: 0; background: none; padding: 10px; border-radius: 9px; font-weight: 600; font-size: 15px; color: var(--muted); }
+  .seg button.on { background: var(--bg); color: var(--text); }
+
+  .entry { display: grid; grid-template-columns: 1fr 46px 110px; gap: 8px; align-items: center; padding: 6px 0; }
+  .entry .pname { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 17px; min-width: 0; }
+  .entry .pname span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .entry .pname em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 13px; margin-left: auto; padding-left: 6px; }
+  .pm { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface2); font-size: 20px; font-weight: 600; }
+  .entry .field { text-align: right; font-size: 22px; font-weight: 700; padding: 10px 12px; height: 48px; font-variant-numeric: tabular-nums; }
+
+  .actions { display: flex; gap: 10px; margin-top: 20px; }
+  .actions .btn { flex: 1; }
+
+  .prow { display: grid; grid-template-columns: 28px 1fr 44px; gap: 8px; align-items: center; padding: 4px 0; }
+  .swatch { width: 24px; height: 24px; border-radius: 50%; border: 0; padding: 0; }
+  .x { height: 44px; border-radius: 12px; background: none; border: 1px solid var(--line); color: var(--muted); font-size: 18px; }
+  .addrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .chip { border: 1px dashed var(--line); background: none; border-radius: 999px; padding: 7px 12px; font-size: 14px; color: var(--muted); }
+
+  .hist { padding: 12px 0; border-top: 1px solid var(--line); }
+  .hist:first-of-type { border-top: 0; }
+  .hist .h1 { display: flex; justify-content: space-between; font-weight: 650; }
+  .hist .h1 small { color: var(--muted); font-weight: 500; }
+  .hist .h2 { color: var(--muted); font-size: 14px; margin-top: 3px; }
+  .hist .h2 b { color: var(--accent); font-weight: 650; }
+  .small-link { background: none; border: 0; color: var(--muted); font-size: 14px; text-decoration: underline; padding: 8px 0; margin-top: 14px; }
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<button class="btn primary fab" id="fab" hidden>+ Add round</button>
+<div class="backdrop" id="backdrop"></div>
+<div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+
+<script>
+(() => {
+  const KEY = 'scorekeeper.v1';
+  const PALETTE = ['#f5c542','#4fc3f7','#ff7a7a','#7ee081','#c792ea','#ffab5e','#5ee6d0','#f78fb3','#a3b1ff','#d4e157'];
+  const uid = () => Math.random().toString(36).slice(2, 10);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+  const fresh = () => ({ gameName: 'Game night', target: 50, mode: 'high', players: [], rounds: [], history: [], knownNames: [], startedAt: Date.now() });
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) return Object.assign(fresh(), JSON.parse(raw));
+    } catch (e) {}
+    return fresh();
+  }
+  let S = load();
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+
+  // ---------- scoring ----------
+  function totals() {
+    const t = {};
+    S.players.forEach(p => t[p.id] = 0);
+    S.rounds.forEach(r => S.players.forEach(p => {
+      const v = r.scores[p.id];
+      if (typeof v === 'number') t[p.id] += v;
+    }));
+    return t;
+  }
+  function standings() {
+    const t = totals();
+    const arr = S.players.map((p, i) => ({ ...p, total: t[p.id], order: i }));
+    arr.sort((a, b) => (S.mode === 'high' ? b.total - a.total : a.total - b.total) || a.order - b.order);
+    arr.forEach((p, i) => { p.rank = (i > 0 && arr[i - 1].total === p.total) ? arr[i - 1].rank : i + 1; });
+    return arr;
+  }
+  function outcome() {
+    if (!S.players.length || !S.rounds.length) return { over: false, winners: [] };
+    const st = standings();
+    const hit = S.target > 0 && st.some(p => p.total >= S.target);
+    if (!hit) return { over: false, winners: [] };
+    return { over: true, winners: st.filter(p => p.total === st[0].total) };
+  }
+  const fmt = n => (Math.round(n * 100) / 100).toString();
+  const modeText = () => S.mode === 'high' ? 'Highest wins' : 'Lowest wins';
+  const targetText = () => S.target > 0
+    ? (S.mode === 'high' ? `First to ${S.target}` : `Ends at ${S.target}`)
+    : 'No target';
+
+  // ---------- render ----------
+  const ICON = {
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+  };
+
+  function render() {
+    const app = $('#app');
+    const st = standings();
+    const out = outcome();
+    const lead = st[0];
+    let html = `
+      <div class="top">
+        <button class="title-btn" data-act="game">
+          <h1>${esc(S.gameName || 'Game')}</h1>
+          <div class="sub">${esc(targetText())} · ${esc(modeText())}${S.rounds.length ? ` · ${S.rounds.length} round${S.rounds.length > 1 ? 's' : ''}` : ''}</div>
+        </button>
+        <button class="icon-btn" data-act="history" aria-label="Past games">${ICON.clock}</button>
+        <button class="icon-btn" data-act="game" aria-label="Game settings">${ICON.gear}</button>
+      </div>`;
+
+    if (out.over) {
+      const names = out.winners.map(w => esc(w.name)).join(' & ');
+      html += `
+        <div class="winner">
+          <div class="trophy">🏆</div>
+          <div class="w-text"><strong>${names} win${out.winners.length > 1 ? '' : 's'}!</strong>
+          <span>${fmt(out.winners[0].total)} points after ${S.rounds.length} rounds</span></div>
+          <button data-act="new">New game</button>
+        </div>`;
+    }
+
+    if (!S.players.length) {
+      html += `<div class="card empty"><p>Add the players for this game to get started.</p>
+        <button class="btn primary" data-act="game">Add players</button></div>`;
+    } else {
+      html += `<div class="card board">`;
+      st.forEach((p, i) => {
+        let meta = '';
+        if (S.rounds.length) {
+          if (p.rank === 1) meta = S.target > 0 && S.mode === 'high' && !out.over ? `${fmt(Math.max(0, S.target - p.total))} to go` : 'Leading';
+          else meta = `${fmt(Math.abs(p.total - lead.total))} behind`;
+          if (S.target > 0 && S.mode === 'high' && p.rank !== 1 && !out.over) meta += ` · ${fmt(Math.max(0, S.target - p.total))} to go`;
+        }
+        const pct = S.target > 0 ? Math.max(0, Math.min(100, p.total / S.target * 100)) : 0;
+        html += `
+          <div class="row ${p.rank === 1 && S.rounds.length ? 'lead' : ''}">
+            <div class="rank">${p.rank === 1 && S.rounds.length ? '👑' : p.rank}</div>
+            <div class="who">
+              <div class="name"><i class="dot" style="background:${p.color}"></i><span>${esc(p.name)}</span></div>
+              ${meta ? `<div class="meta">${esc(meta)}</div>` : ''}
+              ${S.target > 0 ? `<div class="bar"><i style="width:${pct}%;background:${p.color}"></i></div>` : ''}
+            </div>
+            <div class="total num">${fmt(p.total)}</div>
+          </div>`;
+      });
+      html += `</div>`;
+
+      html += `<div class="section-h"><h2>Rounds</h2>${S.rounds.length ? '<small>Tap a round to edit</small>' : ''}</div>`;
+      if (!S.rounds.length) {
+        html += `<div class="card empty"><p>No rounds yet. Tap <b>Add round</b> after each hand.</p></div>`;
+      } else {
+        const t = totals();
+        html += `<div class="card table-wrap"><table><thead><tr><th>#</th>`;
+        S.players.forEach(p => { html += `<th style="box-shadow: inset 0 3px 0 ${p.color}">${esc(p.name)}</th>`; });
+        html += `</tr></thead><tbody>`;
+        S.rounds.forEach((r, i) => {
+          html += `<tr data-round="${r.id}"><td>${i + 1}</td>`;
+          S.players.forEach(p => {
+            const v = r.scores[p.id];
+            if (typeof v !== 'number') html += `<td class="blank">–</td>`;
+            else html += `<td class="${v < 0 ? 'neg' : ''}">${fmt(v)}</td>`;
+          });
+          html += `</tr>`;
+        });
+        html += `</tbody><tfoot><tr><td>Σ</td>`;
+        S.players.forEach(p => { html += `<td>${fmt(t[p.id])}</td>`; });
+        html += `</tr></tfoot></table></div>`;
+      }
+    }
+    app.innerHTML = html;
+    $('#fab').hidden = !S.players.length;
+  }
+
+  // ---------- sheet ----------
+  let onClose = null;
+  function openSheet(html, mount) {
+    const sh = $('#sheet');
+    sh.innerHTML = `<div class="grab"></div>` + html;
+    sh.scrollTop = 0;
+    $('#backdrop').classList.add('open');
+    sh.classList.add('open');
+    if (mount) mount(sh);
+  }
+  function closeSheet() {
+    $('#backdrop').classList.remove('open');
+    $('#sheet').classList.remove('open');
+    if (document.activeElement) document.activeElement.blur();
+    const cb = onClose; onClose = null;
+    if (cb) cb();
+  }
+  $('#backdrop').addEventListener('click', closeSheet);
+
+  // Round entry / edit
+  function openRound(roundId) {
+    const editing = roundId ? S.rounds.find(r => r.id === roundId) : null;
+    const idx = editing ? S.rounds.indexOf(editing) + 1 : S.rounds.length + 1;
+    const t = totals();
+    let html = `<h3>Round ${idx}<button data-close>Cancel</button></h3>`;
+    S.players.forEach(p => {
+      const v = editing && typeof editing.scores[p.id] === 'number' ? fmt(editing.scores[p.id]) : '';
+      html += `
+        <div class="entry">
+          <div class="pname"><i class="dot" style="background:${p.color}"></i><span>${esc(p.name)}</span><em class="num">${fmt(t[p.id])}</em></div>
+          <button class="pm" data-pm aria-label="Toggle minus">±</button>
+          <input class="field" data-pid="${p.id}" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="0" value="${esc(v)}">
+        </div>`;
+    });
+    html += `<div class="actions">
+        ${editing ? '<button class="btn danger" data-del>Delete</button>' : ''}
+        <button class="btn primary" data-save>${editing ? 'Save changes' : 'Add round'}</button>
+      </div>`;
+    openSheet(html, sh => {
+      const inputs = $$('input[data-pid]', sh);
+      $('[data-close]', sh).onclick = closeSheet;
+      $$('[data-pm]', sh).forEach((b, i) => b.onclick = () => {
+        const inp = inputs[i];
+        inp.value = inp.value.startsWith('-') ? inp.value.slice(1) : '-' + inp.value;
+        inp.focus();
+      });
+      inputs.forEach((inp, i) => {
+        inp.addEventListener('input', () => inp.classList.remove('bad'));
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter') { e.preventDefault(); if (inputs[i + 1]) inputs[i + 1].focus(); else commit(); }
+        });
+      });
+      const commit = () => {
+        const scores = {}; let ok = true; let any = false;
+        inputs.forEach(inp => {
+          const raw = inp.value.trim().replace(',', '.');
+          if (raw === '' || raw === '-') { scores[inp.dataset.pid] = 0; return; }
+          const n = Number(raw);
+          if (!isFinite(n)) { ok = false; inp.classList.add('bad'); return; }
+          scores[inp.dataset.pid] = n; any = true;
+        });
+        if (!ok) return;
+        if (editing) {
+          // keep scores of players removed since, overwrite current ones
+          editing.scores = Object.assign({}, editing.scores, scores);
+        } else {
+          if (!any && !confirm('All scores are blank. Add a round of zeros?')) return;
+          S.rounds.push({ id: uid(), scores, at: Date.now() });
+        }
+        save(); closeSheet(); render();
+      };
+      $('[data-save]', sh).onclick = commit;
+      const del = $('[data-del]', sh);
+      if (del) del.onclick = () => {
+        if (!confirm(`Delete round ${idx}?`)) return;
+        S.rounds = S.rounds.filter(r => r.id !== editing.id);
+        save(); closeSheet(); render();
+      };
+      if (!editing && inputs[0]) setTimeout(() => inputs[0].focus(), 260);
+    });
+  }
+
+  // Game settings & players
+  function openGame() {
+    const draw = () => {
+      const recent = S.knownNames.filter(n => !S.players.some(p => p.name.toLowerCase() === n.toLowerCase())).slice(0, 12);
+      let html = `<h3>Game<button data-close>Done</button></h3>
+        <div class="label">Players</div>
+        <div id="plist">`;
+      S.players.forEach(p => {
+        html += `<div class="prow" data-id="${p.id}">
+            <button class="swatch" data-color style="background:${p.color}" aria-label="Change color"></button>
+            <input class="field" data-rename value="${esc(p.name)}" autocomplete="off" enterkeyhint="done">
+            <button class="x" data-remove aria-label="Remove ${esc(p.name)}">✕</button>
+          </div>`;
+      });
+      if (!S.players.length) html += `<div class="hint" style="text-align:left;margin:0 0 4px">No players yet.</div>`;
+      html += `</div>
+        <div class="addrow">
+          <input class="field" id="newname" placeholder="Add a player" autocomplete="off" enterkeyhint="done">
+          <button class="btn primary" id="addp">Add</button>
+        </div>`;
+      if (recent.length) {
+        html += `<div class="chips">${recent.map(n => `<button class="chip" data-chip="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>`;
+      }
+      html += `
+        <div class="label">Game name</div>
+        <input class="field" id="gname" value="${esc(S.gameName)}" autocomplete="off">
+        <div class="label">Target score</div>
+        <input class="field num" id="target" inputmode="numeric" placeholder="None — play open-ended" value="${S.target > 0 ? S.target : ''}">
+        <div class="label">Winner</div>
+        <div class="seg">
+          <button data-mode="high" class="${S.mode === 'high' ? 'on' : ''}">Highest score</button>
+          <button data-mode="low" class="${S.mode === 'low' ? 'on' : ''}">Lowest score</button>
+        </div>
+        <div class="hint" style="text-align:left">${S.mode === 'high'
+          ? 'Game ends when someone reaches the target. Highest total wins.'
+          : 'Game ends when someone reaches the target. Lowest total wins (Hearts-style).'}</div>
+        <div class="actions"><button class="btn block" data-new>Start new game</button></div>
+        <button class="small-link" data-reset>Reset everything</button>`;
+      return html;
+    };
+
+    const mount = sh => {
+      $('[data-close]', sh).onclick = closeSheet;
+      const addPlayer = name => {
+        name = name.trim();
+        if (!name) return;
+        if (S.players.some(p => p.name.toLowerCase() === name.toLowerCase())) { alertDup(name); return; }
+        const used = S.players.map(p => p.color);
+        const color = PALETTE.find(c => !used.includes(c)) || PALETTE[S.players.length % PALETTE.length];
+        S.players.push({ id: uid(), name, color });
+        remember(name);
+        save(); render(); redraw(true);
+      };
+      const nn = $('#newname', sh);
+      $('#addp', sh).onclick = () => addPlayer(nn.value);
+      nn.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addPlayer(nn.value); } });
+      $$('[data-chip]', sh).forEach(b => b.onclick = () => addPlayer(b.dataset.chip));
+
+      $$('.prow', sh).forEach(row => {
+        const p = S.players.find(x => x.id === row.dataset.id);
+        const inp = $('[data-rename]', row);
+        inp.addEventListener('change', () => {
+          const v = inp.value.trim();
+          if (!v) { inp.value = p.name; return; }
+          p.name = v; remember(v); save(); render();
+        });
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') inp.blur(); });
+        $('[data-color]', row).onclick = () => {
+          p.color = PALETTE[(PALETTE.indexOf(p.color) + 1) % PALETTE.length];
+          save(); render(); redraw();
+        };
+        $('[data-remove]', row).onclick = () => {
+          const hasScores = S.rounds.some(r => typeof r.scores[p.id] === 'number' && r.scores[p.id] !== 0);
+          if (hasScores && !confirm(`Remove ${p.name}? Their scores in this game will be hidden.`)) return;
+          S.players = S.players.filter(x => x.id !== p.id);
+          save(); render(); redraw();
+        };
+      });
+
+      $('#gname', sh).addEventListener('input', e => { S.gameName = e.target.value; save(); render(); });
+      $('#target', sh).addEventListener('input', e => {
+        const n = parseInt(e.target.value.replace(/[^0-9]/g, ''), 10);
+        S.target = isFinite(n) && n > 0 ? n : 0; save(); render();
+      });
+      $$('[data-mode]', sh).forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); render(); redraw(); });
+      $('[data-new]', sh).onclick = () => { if (newGame()) closeSheet(); };
+      $('[data-reset]', sh).onclick = () => {
+        if (!confirm('Erase all players, scores and history on this device?')) return;
+        S = fresh(); save(); closeSheet(); render();
+      };
+    };
+
+    const redraw = (focusNew) => {
+      const sh = $('#sheet');
+      const top = sh.scrollTop;
+      sh.innerHTML = `<div class="grab"></div>` + draw();
+      mount(sh);
+      sh.scrollTop = top;
+      if (focusNew) $('#newname', sh).focus();
+    };
+    openSheet(draw(), mount);
+  }
+
+  function alertDup(name) { alert(`${name} is already playing.`); }
+  function remember(name) {
+    S.knownNames = [name, ...S.knownNames.filter(n => n.toLowerCase() !== name.toLowerCase())].slice(0, 30);
+  }
+
+  function newGame() {
+    if (S.rounds.length) {
+      if (!confirm('Start a new game? This game will be saved to Past games.')) return false;
+      const st = standings();
+      const out = outcome();
+      S.history.unshift({
+        id: uid(), name: S.gameName, at: Date.now(), rounds: S.rounds.length, target: S.target, mode: S.mode,
+        finished: out.over,
+        winners: (out.over ? out.winners : st.filter(p => p.total === st[0].total)).map(p => p.name),
+        scores: st.map(p => ({ name: p.name, total: p.total }))
+      });
+      S.history = S.history.slice(0, 100);
+    }
+    S.rounds = [];
+    S.startedAt = Date.now();
+    save(); render();
+    return true;
+  }
+
+  function openHistory() {
+    let html = `<h3>Past games<button data-close>Done</button></h3>`;
+    if (!S.history.length) {
+      html += `<div class="empty">Finished games show up here when you start a new one.</div>`;
+    } else {
+      // win counts
+      const wins = {};
+      S.history.forEach(h => h.winners.forEach(w => wins[w] = (wins[w] || 0) + 1));
+      const top = Object.entries(wins).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      html += `<div class="label" style="margin-top:0">All-time wins</div><div class="chips" style="margin:0 0 6px">${
+        top.map(([n, c]) => `<span class="chip" style="border-style:solid;color:var(--text)">${esc(n)} · ${c}</span>`).join('')}</div>
+        <div class="label">Games</div>`;
+      S.history.forEach(h => {
+        const d = new Date(h.at);
+        const when = d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        html += `<div class="hist">
+          <div class="h1"><span>${esc(h.name || 'Game')}</span><small>${esc(when)}</small></div>
+          <div class="h2"><b>${h.finished ? '🏆 ' : 'Leading: '}${esc(h.winners.join(' & '))}</b> · ${h.rounds} rounds</div>
+          <div class="h2 num">${h.scores.map(s => `${esc(s.name)} ${fmt(s.total)}`).join(' · ')}</div>
+        </div>`;
+      });
+      html += `<button class="small-link" data-clear>Clear history</button>`;
+    }
+    openSheet(html, sh => {
+      $('[data-close]', sh).onclick = closeSheet;
+      const c = $('[data-clear]', sh);
+      if (c) c.onclick = () => { if (confirm('Clear all past games?')) { S.history = []; save(); openHistory(); } };
+    });
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-act]');
+    if (a) {
+      const act = a.dataset.act;
+      if (act === 'game') openGame();
+      else if (act === 'history') openHistory();
+      else if (act === 'new') newGame();
+      return;
+    }
+    const tr = e.target.closest('tr[data-round]');
+    if (tr) openRound(tr.dataset.round);
+  });
+  $('#fab').addEventListener('click', () => openRound(null));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+  render();
+
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
