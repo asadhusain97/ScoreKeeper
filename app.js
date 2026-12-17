@@ -572,48 +572,115 @@
     return h + `</section>`;
   }
 
-  // Add or fix a round
+  // Add or fix a round, with a built-in number pad (digits, + and −) so the
+  // phone keyboard never opens and quick sums can be typed right in.
+  const MINUS = '−';
+  const exprFromNumber = v => (v < 0 ? MINUS : '') + fmt(Math.abs(v));
+  function evalExpr(expr) {
+    const s = expr.replace(/−/g, '-').replace(/[+-]+$/, '');
+    if (!s) return { value: 0, empty: true, ops: false };
+    const parts = s.match(/[+-]?\d+/g) || [];
+    const value = parts.reduce((a, t) => a + Number(t), 0);
+    const ops = /\d[+-]/.test(s);
+    return { value, empty: false, ops };
+  }
+  const prettyExpr = expr => expr.replace(/([+−])/g, ' $1 ').replace(/^ − /, MINUS).trim();
+  // Long sums keep their most recent part visible.
+  const tailExpr = expr => { const p = prettyExpr(expr); return p.length > 18 ? '…' + p.slice(-17) : p; };
+
   function sheetRound(roundId) {
     const g = S.current;
     if (!g) return;
     const editing = roundId ? g.rounds.find(r => r.id === roundId) : null;
     const idx = editing ? g.rounds.indexOf(editing) + 1 : g.rounds.length + 1;
     const t = totals(g);
+    const entries = g.players.map(p => ({
+      pid: p.id,
+      name: p.name,
+      expr: editing && typeof editing.scores[p.id] === 'number' ? exprFromNumber(editing.scores[p.id]) : ''
+    }));
+    let active = 0;
+
     const html = `
       <h3><span>Round ${idx}</span><button data-close>Cancel</button></h3>
-      <div>${g.players.map(p => {
-        const v = editing && typeof editing.scores[p.id] === 'number' ? fmt(editing.scores[p.id]) : '';
-        return `
-          <div class="entry">
-            ${chip(p)}
-            <div class="who"><strong>${esc(p.name)}</strong><span>${editing ? 'Total ' + fmt(t[p.id]) : 'Has ' + fmt(t[p.id])}</span></div>
-            <button type="button" class="pm" data-pm aria-label="Make ${esc(p.name)}'s score negative">±</button>
-            <input class="input" data-pid="${p.id}" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="0" value="${esc(v)}" aria-label="${esc(p.name)}'s score">
-          </div>`;
-      }).join('')}</div>
-      <div class="sheet-actions">
-        ${editing ? '<button class="btn quiet" data-del>Delete round</button>' : ''}
-        <button class="btn primary grow" data-save>${editing ? 'Save round' : `Add round ${idx}`}</button>
+      <div class="entries">${g.players.map((p, i) => `
+        <button type="button" class="entry" data-i="${i}">
+          ${chip(p)}
+          <span class="who"><strong>${esc(p.name)}</strong><span>${editing ? 'Total ' : 'Has '}${fmt(t[p.id])}</span></span>
+          <span class="field" data-field="${i}"></span>
+        </button>`).join('')}
+      </div>
+      ${editing ? '<button type="button" class="del-link" data-del>Delete this round</button>' : ''}
+      <div class="pad-dock">
+        <div class="keypad" role="group" aria-label="Number pad">
+          ${['1', '2', '3'].map(k => `<button type="button" data-k="${k}">${k}</button>`).join('')}
+          <button type="button" class="op" data-k="back" aria-label="Delete">⌫</button>
+          ${['4', '5', '6'].map(k => `<button type="button" data-k="${k}">${k}</button>`).join('')}
+          <button type="button" class="op" data-k="minus" aria-label="Minus">−</button>
+          ${['7', '8', '9'].map(k => `<button type="button" data-k="${k}">${k}</button>`).join('')}
+          <button type="button" class="op" data-k="plus" aria-label="Plus">+</button>
+          <button type="button" class="op" data-k="clear" aria-label="Clear this score">C</button>
+          <button type="button" data-k="0">0</button>
+          <button type="button" class="next" data-k="next"></button>
+        </div>
+        <button class="btn primary wide" data-save>${editing ? 'Save round' : `Add round ${idx}`}</button>
       </div>`;
+
     openSheet(html, sh => {
-      const inputs = $$('input[data-pid]', sh);
-      $$('[data-pm]', sh).forEach((b, i) => b.addEventListener('click', () => {
-        const inp = inputs[i];
-        inp.value = inp.value.startsWith('-') ? inp.value.slice(1) : '-' + inp.value;
-        inp.focus();
-      }));
+      const rows = $$('.entry', sh);
+      const nextKey = $('[data-k="next"]', sh);
+
+      const paint = i => {
+        const e = entries[i];
+        const field = $(`[data-field="${i}"]`, sh);
+        const r = evalExpr(e.expr);
+        if (!e.expr) field.innerHTML = '<b class="ph">0</b>';
+        else if (r.ops) field.innerHTML = `<small>${esc(tailExpr(e.expr))}</small><b class="${r.value < 0 ? 'neg' : ''}">${fmt(r.value)}</b>`;
+        else field.innerHTML = `<b class="${r.value < 0 ? 'neg' : ''}">${esc(prettyExpr(e.expr))}</b>`;
+        rows[i].setAttribute('aria-label', `${e.name}: ${e.expr ? fmt(r.value) : 'no score yet'}`);
+      };
+      const setActive = i => {
+        active = i;
+        rows.forEach((r, j) => r.classList.toggle('active', j === i));
+        nextKey.textContent = i < entries.length - 1 ? 'Next' : 'Done';
+        const row = rows[i];
+        const dock = $('.pad-dock', sh);
+        const rb = row.getBoundingClientRect(), db = dock.getBoundingClientRect();
+        if (rb.bottom > db.top - 8) sh.scrollTop += rb.bottom - db.top + 16;
+        else if (rb.top < sh.getBoundingClientRect().top + 60) row.scrollIntoView({ block: 'center' });
+      };
+
+      const press = k => {
+        const e = entries[active];
+        if (/^\d$/.test(k)) {
+          const digits = (e.expr.match(/\d+$/) || [''])[0];
+          if (digits.length >= 6) return;
+          e.expr = digits === '0' ? e.expr.slice(0, -1) + k : e.expr + k;
+        } else if (k === 'plus' || k === 'minus') {
+          const sym = k === 'plus' ? '+' : MINUS;
+          if (!e.expr) { if (sym === MINUS) e.expr = MINUS; }
+          else if (/[+−]$/.test(e.expr)) e.expr = e.expr.length === 1 ? (sym === MINUS ? MINUS : '') : e.expr.slice(0, -1) + sym;
+          else e.expr += sym;
+        } else if (k === 'back') {
+          e.expr = e.expr.slice(0, -1);
+        } else if (k === 'clear') {
+          e.expr = '';
+        } else if (k === 'next') {
+          if (active < entries.length - 1) setActive(active + 1);
+          else commit();
+          return;
+        }
+        paint(active);
+      };
+
       const commit = async () => {
         const scores = {};
-        let ok = true, any = false;
-        inputs.forEach(inp => {
-          const raw = inp.value.trim().replace(',', '.');
-          if (raw === '' || raw === '-') { scores[inp.dataset.pid] = 0; return; }
-          const num = Number(raw);
-          if (!isFinite(num)) { ok = false; inp.classList.add('bad'); return; }
-          scores[inp.dataset.pid] = num;
-          any = true;
+        let any = false;
+        entries.forEach(e => {
+          const r = evalExpr(e.expr);
+          scores[e.pid] = r.value;
+          if (!r.empty) any = true;
         });
-        if (!ok) { toast('Scores need to be numbers.'); return; }
         if (editing) {
           editing.scores = Object.assign({}, editing.scores, scores);
         } else {
@@ -624,22 +691,28 @@
         closeSheet();
         render();
       };
-      inputs.forEach((inp, i) => {
-        inp.addEventListener('input', () => inp.classList.remove('bad'));
-        inp.addEventListener('keydown', e => {
-          if (e.key !== 'Enter') return;
-          e.preventDefault();
-          if (inputs[i + 1]) inputs[i + 1].focus(); else commit();
-        });
-      });
+
+      rows.forEach((r, i) => r.addEventListener('click', () => setActive(i)));
+      $$('[data-k]', sh).forEach(b => b.addEventListener('click', () => press(b.dataset.k)));
       $('[data-save]', sh).addEventListener('click', commit);
+      sh.onkeydown = ev => {
+        if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+        const map = { Backspace: 'back', Delete: 'clear', Enter: 'next', '+': 'plus', '-': 'minus', '=': 'plus' };
+        const k = /^\d$/.test(ev.key) ? ev.key : map[ev.key];
+        if (k) { ev.preventDefault(); press(k); }
+        else if (ev.key === 'ArrowDown' || ev.key === 'Tab' && !ev.shiftKey) { if (active < entries.length - 1) { ev.preventDefault(); setActive(active + 1); } }
+        else if (ev.key === 'ArrowUp' || ev.key === 'Tab' && ev.shiftKey) { if (active > 0) { ev.preventDefault(); setActive(active - 1); } }
+      };
       const del = $('[data-del]', sh);
       if (del) del.addEventListener('click', async () => {
         if (!(await ask({ title: `Delete round ${idx}?`, body: 'Its scores come off everyone\u2019s total.', ok: 'Delete', danger: true }))) return;
         g.rounds = g.rounds.filter(r => r.id !== editing.id);
         save(); closeSheet(); render();
       });
-      if (!editing && inputs[0]) setTimeout(() => inputs[0].focus(), 300);
+
+      entries.forEach((_, i) => paint(i));
+      setActive(0);
+      sh.focus({ preventScroll: true });
     });
   }
 
@@ -1642,6 +1715,7 @@
   // ---------------------------------------------------------------- sheet, dialog, toast
   const sheet = $('#sheet'), backdrop = $('#backdrop');
   function openSheet(html, mount) {
+    sheet.onkeydown = null;
     sheet.innerHTML = '<div class="grab"></div>' + html;
     sheet.scrollTop = 0;
     backdrop.classList.add('open');
